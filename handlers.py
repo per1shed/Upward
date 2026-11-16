@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, FSInputFile, Message, User
 
 from charts import build_team_progress_chart, chart_photo
 from context import get_screen, set_screen
-from access import display_name_for
+from access import PASHOK_ID, display_name_for
 from database import (
     DayEntry,
     fill_all_missed_days,
@@ -157,11 +157,18 @@ async def ensure_user_callback(callback: CallbackQuery) -> int | None:
     return callback.from_user.id
 
 
+def _days_until_new_year(today: dt.date | None = None) -> int:
+    today = today or today_local()
+    return (dt.date(today.year + 1, 1, 1) - today).days
+
+
 async def send_team_chart(message: Message, year: int, month: int, user_id: int | None = None) -> None:
     loading = await answer_tracked(message, CHART_LOADING_TEXT)
     try:
         await message.bot.send_chat_action(message.chat.id, ChatAction.UPLOAD_PHOTO)
         png, caption = await build_team_progress_chart(year, month)
+        if user_id == PASHOK_ID:
+            caption = f"{caption}\nДо НГ: <b>{_days_until_new_year()}</b>"
         await answer_photo_tracked(
             message,
             chart_photo(png),
