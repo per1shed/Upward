@@ -162,13 +162,26 @@ def _days_until_new_year(today: dt.date | None = None) -> int:
     return (dt.date(today.year + 1, 1, 1) - today).days
 
 
+def _days_word(count: int) -> str:
+    remainder = abs(count) % 100
+    if 11 <= remainder <= 14:
+        return "дней"
+    last = remainder % 10
+    if last == 1:
+        return "день"
+    if last in (2, 3, 4):
+        return "дня"
+    return "дней"
+
+
 async def send_team_chart(message: Message, year: int, month: int, user_id: int | None = None) -> None:
     loading = await answer_tracked(message, CHART_LOADING_TEXT)
     try:
         await message.bot.send_chat_action(message.chat.id, ChatAction.UPLOAD_PHOTO)
         png, caption = await build_team_progress_chart(year, month)
         if user_id == PASHOK_ID:
-            caption = f"{caption}\nДо НГ: <b>{_days_until_new_year()}</b>"
+            days = _days_until_new_year()
+            caption = f"{caption}\n\nДо НГ: <b>{days}</b> {_days_word(days)}"
         await answer_photo_tracked(
             message,
             chart_photo(png),
