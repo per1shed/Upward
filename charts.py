@@ -690,6 +690,19 @@ async def build_progress_chart(
 
 
 def chart_photo(png: bytes, filename: str = "progress.png") -> BufferedInputFile:
+    """JPEG без прозрачности: Telegram иногда отклоняет PNG графиков."""
     from aiogram.types import BufferedInputFile
+    from PIL import Image
 
-    return BufferedInputFile(png, filename=filename)
+    image = Image.open(io.BytesIO(png))
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+    limit = 2560
+    width, height = image.size
+    if max(width, height) > limit:
+        scale = limit / max(width, height)
+        image = image.resize((int(width * scale), int(height * scale)), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=90, optimize=True)
+    name = filename.rsplit(".", 1)[0] + ".jpg"
+    return BufferedInputFile(buffer.getvalue(), filename=name)

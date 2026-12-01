@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -182,12 +182,23 @@ async def send_team_chart(message: Message, year: int, month: int, user_id: int 
         if user_id == PASHOK_ID:
             days = _days_until_new_year()
             caption = f"{caption}\n\nДо НГ: <b>{days}</b> {_days_word(days)}"
-        await answer_photo_tracked(
-            message,
-            chart_photo(png),
-            caption=caption,
-            reply_markup=chart_nav_keyboard(year, month, user_id),
-        )
+        photo = chart_photo(png)
+        markup = chart_nav_keyboard(year, month, user_id)
+        for attempt in range(2):
+            try:
+                await answer_photo_tracked(
+                    message,
+                    photo,
+                    caption=caption,
+                    reply_markup=markup,
+                )
+                return
+            except (TelegramBadRequest, TelegramNetworkError):
+                if attempt == 1:
+                    await answer_tracked(
+                        message,
+                        "Не получилось отправить график. Нажмите ещё раз.",
+                    )
     finally:
         await delete_message_safe(loading)
 
@@ -250,11 +261,15 @@ def time_prompt_text(today: dt.date, existing: DayEntry | None = None) -> str:
 
 
 async def show_main_menu(message: Message, user_id: int) -> None:
-    await answer_photo_tracked(
-        message,
-        FSInputFile(WELCOME_PHOTO_PATH),
-        reply_markup=await main_menu_markup(user_id),
-    )
+    markup = await main_menu_markup(user_id)
+    try:
+        await answer_photo_tracked(
+            message,
+            FSInputFile(WELCOME_PHOTO_PATH),
+            reply_markup=markup,
+        )
+    except TelegramNetworkError:
+        await answer_tracked(message, "Меню", reply_markup=markup)
 
 
 async def restore_screen(message: Message, state: FSMContext, user_id: int) -> None:

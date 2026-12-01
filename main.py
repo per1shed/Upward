@@ -1,9 +1,11 @@
 import asyncio
 import logging
+import socket
 import sys
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
@@ -26,9 +28,12 @@ async def run_bot() -> None:
     settings = load_settings()
     await init_db()
 
+    session = AiohttpSession(timeout=90)
+    session._connector_init["family"] = socket.AF_INET
     bot = Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        session=session,
     )
     dp = Dispatcher(storage=MemoryStorage())
     dp.message.middleware(AccessMiddleware())
