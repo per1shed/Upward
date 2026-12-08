@@ -697,7 +697,7 @@ def chart_photo(png: bytes, filename: str = "progress.png") -> BufferedInputFile
     image = Image.open(io.BytesIO(png))
     if image.mode != "RGB":
         image = image.convert("RGB")
-    limit = 2560
+    limit = 3200
     width, height = image.size
     if max(width, height) > limit:
         scale = limit / max(width, height)

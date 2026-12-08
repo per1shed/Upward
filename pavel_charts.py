@@ -4,13 +4,17 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import io
+import math
+from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import FancyBboxPatch
+from matplotlib import font_manager
+from matplotlib.patches import Circle, FancyBboxPatch, PathPatch
+from matplotlib.path import Path as MplPath
 
 BG = "#F7F7F8"
 INK = "#1D1D1F"
@@ -18,9 +22,18 @@ MUTED = "#8E8E93"
 GRID = "#E4E4E8"
 WEEKEND = "#EEF0F4"
 
-CASH = "#34C759"
-DEBT = "#FF453A"
-BALANCE = "#0A84FF"
+CASH = "#22C55E"
+DEBT = "#F87171"
+BALANCE = "#3B82F6"
+FIN_BG = "#101114"
+FIN_CARD = "#1A1D21"
+FIN_EDGE = "#36393F"
+FIN_INK = "#F3F4F6"
+FIN_MUTED = "#A1A1AA"
+FIN_GRID = "#303238"
+FIN_WEEKEND = "#F87171"
+FIN_ZERO = "#6B7280"
+FIN_W, FIN_H = 2400, 1480
 PHYSICAL = "#0A84FF"
 MORAL = "#BF5AF2"
 TRAFFIC = "#FF9F0A"
@@ -362,49 +375,91 @@ def _snapshot(
     return None, None, None
 
 
-def _metric_cards(fig, cash: list[float | None], debt: list[float | None], balance: list[float | None]) -> None:
+def _finance_fonts() -> dict[str, font_manager.FontProperties]:
+    folder = Path(__file__).resolve().parent / "assets" / "fonts"
+    files = {
+        "regular": "Inter-Regular.ttf",
+        "medium": "Inter-Medium.ttf",
+        "semibold": "Inter-SemiBold.ttf",
+        "bold": "Inter-Bold.ttf",
+    }
+    loaded: dict[str, font_manager.FontProperties] = {}
+    for weight, name in files.items():
+        path = folder / name
+        if path.exists():
+            loaded[weight] = font_manager.FontProperties(fname=str(path))
+        else:
+            loaded[weight] = font_manager.FontProperties(
+                family="DejaVu Sans",
+                weight="bold" if weight in {"semibold", "bold"} else "regular",
+            )
+    return loaded
+
+
+FIN_FONTS = _finance_fonts()
+
+
+def _fin_round(x: float, y: float, w: float, h: float, radius: float) -> PathPatch:
+    radius = min(radius, w / 2, h / 2)
+
+    def arc(cx: float, cy: float, start: float, end: float) -> list[tuple[float, float]]:
+        steps = 8
+        return [
+            (
+                cx + radius * math.cos(start + (end - start) * i / steps),
+                cy + radius * math.sin(start + (end - start) * i / steps),
+            )
+            for i in range(steps + 1)
+        ]
+
+    points = arc(x + radius, y + radius, math.pi, 1.5 * math.pi)
+    points += arc(x + w - radius, y + radius, 1.5 * math.pi, 2 * math.pi)[1:]
+    points += arc(x + w - radius, y + h - radius, 0, math.pi / 2)[1:]
+    points += arc(x + radius, y + h - radius, math.pi / 2, math.pi)[1:]
+    path = MplPath(points + [points[0]], [MplPath.MOVETO, *([MplPath.LINETO] * (len(points) - 1)), MplPath.CLOSEPOLY])
+    return PathPatch(path, joinstyle="round")
+
+
+def _fin_card(ax, x: float, y: float, w: float, h: float) -> None:
+    patch = _fin_round(x, y, w, h, 28)
+    patch.set_facecolor(FIN_CARD)
+    patch.set_edgecolor(FIN_EDGE)
+    patch.set_linewidth(2)
+    patch.set_zorder(2)
+    ax.add_patch(patch)
+
+
+def _fin_text(ax, x, y, value, size, weight="regular", color=FIN_INK, ha="left", va="center") -> None:
+    ax.text(
+        x,
+        y,
+        value,
+        fontproperties=FIN_FONTS[weight],
+        fontsize=size,
+        color=color,
+        ha=ha,
+        va=va,
+        zorder=5,
+        clip_on=False,
+    )
+
+
+def _metric_cards(ax, cash: list[float | None], debt: list[float | None], balance: list[float | None], y: float, height: float) -> None:
     cash_now, debt_now, net_now = _snapshot(cash, debt, balance)
     specs = (
         (CASH, "Баланс", cash_now),
         (DEBT, "Долги", debt_now),
         (BALANCE, "Баланс с учётом долгов", net_now),
     )
-    gap = 0.018
-    left = 0.045
-    width = (0.91 - 2 * gap) / 3
+    gap = 24
+    left = 32
+    width = (FIN_W - 64 - gap * 2) / 3
     for index, (color, title, value) in enumerate(specs):
-        card = fig.add_axes([left + index * (width + gap), 0.735, width, 0.12])
-        card.set_xlim(0, 1)
-        card.set_ylim(0, 1)
-        card.axis("off")
-        card.add_patch(
-            FancyBboxPatch(
-                (0.0, 0.02),
-                1.0,
-                0.96,
-                boxstyle="round,pad=0.008,rounding_size=0.06",
-                facecolor=CARD,
-                edgecolor="#EEEEF0",
-                linewidth=0.8,
-                mutation_aspect=0.28,
-                transform=card.transAxes,
-            )
-        )
-        card.add_patch(
-            plt.Rectangle((0.04, 0.24), 0.015, 0.52, color=color, transform=card.transAxes, linewidth=0, zorder=3)
-        )
-        card.text(0.09, 0.66, title, color=MUTED, fontsize=8.5, va="center", ha="left", transform=card.transAxes)
-        card.text(
-            0.09,
-            0.32,
-            _ruble(value),
-            color=INK,
-            fontsize=13,
-            fontweight="bold",
-            va="center",
-            ha="left",
-            transform=card.transAxes,
-        )
+        card_x = left + index * (width + gap)
+        _fin_card(ax, card_x, y, width, height)
+        ax.add_patch(Circle((card_x + 32, y + height - 40), 7, facecolor=color, edgecolor="none", zorder=4))
+        _fin_text(ax, card_x + 52, y + height - 40, title, 18, "medium", FIN_MUTED)
+        _fin_text(ax, card_x + 32, y + 52, _ruble(value), 32, "bold")
 
 
 def _finance_days(ax, count: int, year: int, month: int) -> None:
@@ -416,12 +471,15 @@ def _finance_days(ax, count: int, year: int, month: int) -> None:
         labels.append(f"{day}\n{WEEKDAYS[stamp.weekday()]}")
         weekend.append(stamp.weekday() >= 5)
         if stamp.weekday() >= 5:
-            ax.axvspan(day - 1.5, day - 0.5, color="#F2F2F6", zorder=0)
-    ax.set_xticklabels(labels, fontsize=6.2)
+            ax.axvspan(day - 1.5, day - 0.5, color=(1, 1, 1, 0.035), zorder=0)
+    ax.set_xticklabels(labels)
+    font = FIN_FONTS["medium"]
     for label, is_weekend in zip(ax.get_xticklabels(), weekend):
-        label.set_color("#FF3B30" if is_weekend else MUTED)
+        label.set_fontproperties(font)
+        label.set_fontsize(13)
+        label.set_color(FIN_WEEKEND if is_weekend else FIN_MUTED)
     ax.set_xlim(-0.6, count - 0.4)
-    ax.tick_params(axis="x", length=0, pad=2)
+    ax.tick_params(axis="x", length=0, pad=6)
 
 
 def render_finance(
@@ -436,17 +494,41 @@ def render_finance(
     money = by_color.get(CASH, [None] * count)
     debt = by_color.get(DEBT, [None] * count)
     balance = by_color.get(BALANCE, [None] * count)
-    fig = plt.figure(figsize=(10.4, 6.5), facecolor="white")
-    fig.text(0.045, 0.955, "Финансы", fontsize=18, fontweight="bold", color=INK, ha="left", va="top")
-    fig.text(0.045, 0.905, f"{MONTHS_TITLE[month]} {year}", fontsize=12, color=MUTED, ha="left", va="top")
-    _metric_cards(fig, money, debt, balance)
-    ax = fig.add_axes([0.055, 0.08, 0.90, 0.62])
-    ax.set_facecolor("white")
+    fig = plt.figure(figsize=(FIN_W / 100, FIN_H / 100), dpi=100, facecolor=FIN_BG)
+    chrome = fig.add_axes((0, 0, 1, 1), zorder=0)
+    chrome.set_xlim(0, FIN_W)
+    chrome.set_ylim(0, FIN_H)
+    chrome.axis("off")
+    chrome.autoscale(False)
+    chrome.add_patch(plt.Rectangle((0, 0), FIN_W, FIN_H, facecolor=FIN_BG, edgecolor="none", zorder=0))
+    _fin_text(chrome, 40, FIN_H - 52, "Финансы", 28, "semibold")
+    _fin_text(chrome, FIN_W - 40, FIN_H - 52, f"{MONTHS_TITLE[month]} {year}", 22, "medium", FIN_MUTED, ha="right")
+    cards_h = 156
+    cards_y = FIN_H - 32 - 64 - cards_h
+    _metric_cards(chrome, money, debt, balance, cards_y, cards_h)
+    chart_x, chart_y = 32, 32
+    chart_w = FIN_W - 64
+    chart_h = cards_y - 24 - chart_y
+    _fin_card(chrome, chart_x, chart_y, chart_w, chart_h)
+    ax = fig.add_axes(
+        (
+            (chart_x + 108) / FIN_W,
+            (chart_y + 78) / FIN_H,
+            (chart_w - 108 - 36) / FIN_W,
+            (chart_h - 78 - 28) / FIN_H,
+        ),
+        zorder=3,
+    )
+    ax.set_facecolor(FIN_CARD)
     for spine in ax.spines.values():
         spine.set_visible(False)
-    ax.grid(axis="y", linestyle=":", linewidth=0.7, color=GRID, zorder=0)
-    ax.tick_params(axis="y", colors=MUTED, labelsize=9, length=0)
+    ax.grid(axis="y", linestyle="-", linewidth=1.0, color=FIN_GRID, zorder=0)
+    ax.tick_params(axis="y", colors=FIN_MUTED, labelsize=15, length=0, pad=10)
     ax.yaxis.set_major_formatter(plt.FuncFormatter(_axis_compact))
+    for label in ax.get_yticklabels():
+        label.set_fontproperties(FIN_FONTS["medium"])
+        label.set_fontsize(15)
+        label.set_color(FIN_MUTED)
     values = [float(value) for points in (money, debt, balance) for value in points if value is not None]
     money_lines = _money_vertices(money, debt, balance)
     values.extend(point[1] for line in money_lines for point in line)
@@ -458,7 +540,7 @@ def render_finance(
             hi = 0.0
         span = max(hi - lo, 1)
         ax.set_ylim(lo - span * 0.06, hi + span * 0.08)
-        ax.axhline(0, color="#C7C7CC", linewidth=0.9, linestyle=(0, (3, 3)), zorder=1)
+        ax.axhline(0, color=FIN_ZERO, linewidth=1.2, linestyle=(0, (6, 6)), zorder=1)
     drawn: list[tuple[np.ndarray, np.ndarray, str]] = []
     for title, points, color in prepared:
         if color == CASH:
@@ -468,22 +550,27 @@ def render_finance(
                     ys = np.array([point[1] for point in line], dtype=float)
                     drawn.append((xs, ys, color))
                 elif len(line) == 1:
-                    ax.plot(line[0][0], line[0][1], color=color, marker="o", markersize=4.5, zorder=4)
+                    ax.plot(line[0][0], line[0][1], color=color, marker="o", markersize=7, zorder=4)
             continue
         for xs, ys in _segments(points):
             if len(xs) >= 2:
                 drawn.append((xs, ys, color))
             elif len(xs) == 1:
-                ax.plot(xs, ys, color=color, marker="o", markersize=4.5, linewidth=0, zorder=4)
+                ax.plot(xs, ys, color=color, marker="o", markersize=7, linewidth=0, zorder=4)
     _glow_to_zero(ax, [(color, xs, ys) for xs, ys, color in drawn if len(xs) >= 2])
     # Долги снизу, баланс с учётом долгов поверх: он доходит до той же точки и не выше.
     for color in (DEBT, BALANCE, CASH):
         for xs, ys, track_color in drawn:
             if track_color != color:
                 continue
-            ax.plot(xs, ys, color=color, linewidth=1.8, solid_capstyle="round", solid_joinstyle="round", zorder=4)
+            ax.plot(xs, ys, color=color, linewidth=2.6, solid_capstyle="round", solid_joinstyle="round", zorder=4)
     _finance_days(ax, count, year, month)
-    return _png(fig)
+    chrome.set_xlim(0, FIN_W)
+    chrome.set_ylim(0, FIN_H)
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png", dpi=100, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return buffer.getvalue()
 
 
 def render_bars(

@@ -11,6 +11,7 @@ from aiogram.enums import ChatAction
 from aiogram.types import CallbackQuery, FSInputFile, Message, User
 
 from charts import build_team_progress_chart, chart_photo
+from personal_dashboard import build_personal_dashboard
 from context import get_screen, set_screen
 from access import PASHOK_ID, display_name_for
 from database import (
@@ -178,10 +179,12 @@ async def send_team_chart(message: Message, year: int, month: int, user_id: int 
     loading = await answer_tracked(message, CHART_LOADING_TEXT)
     try:
         await message.bot.send_chat_action(message.chat.id, ChatAction.UPLOAD_PHOTO)
-        png, caption = await build_team_progress_chart(year, month)
         if user_id == PASHOK_ID:
+            png, caption = await build_personal_dashboard(user_id, year, month)
             days = _days_until_new_year()
             caption = f"{caption}\n\nДо НГ: <b>{days}</b> {_days_word(days)}"
+        else:
+            png, caption = await build_team_progress_chart(year, month)
         photo = chart_photo(png)
         markup = chart_nav_keyboard(year, month, user_id)
         for attempt in range(2):
@@ -218,7 +221,8 @@ async def send_full_statistics(message: Message, user_id: int) -> None:
     today = today_local()
     set_screen(user_id, "stats", chart_year=today.year, chart_month=today.month)
 
-    await answer_tracked(message, await build_team_summary())
+    if user_id != PASHOK_ID:
+        await answer_tracked(message, await build_team_summary())
     await send_team_chart(message, today.year, today.month, user_id)
 
 
