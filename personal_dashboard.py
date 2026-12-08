@@ -260,6 +260,29 @@ def _icon(ax, name: str, x: float, y: float, size: float, color=INK) -> None:
         _stroke(ax, (x, y), size, [(4, 5), (4, 19)], color, sw)
         _stroke(ax, (x, y), size, [(4, 5), (20, 5)], color, sw)
         _stroke(ax, (x, y), size, [(7, 9), (11, 14), (15, 11), (20, 18)], color, sw)
+    elif name == "case":
+        sw = max(2.4, size * 0.11)
+        _stroke(ax, (x, y), size, [(2, 2), (22, 2), (22, 14), (2, 14)], color, sw, close=True)
+        _stroke(ax, (x, y), size, [(2, 9), (22, 9)], color, sw)
+        _stroke(ax, (x, y), size, [(7, 14), (7, 21), (17, 21), (17, 14)], color, sw)
+    elif name == "trophy":
+        sw = max(2.4, size * 0.11)
+        _stroke(ax, (x, y), size, [(6, 20), (6, 13), (8, 10), (16, 10), (18, 13), (18, 20)], color, sw)
+        _stroke(ax, (x, y), size, [(6, 18), (2, 18), (2, 14), (6, 14)], color, sw)
+        _stroke(ax, (x, y), size, [(18, 18), (22, 18), (22, 14), (18, 14)], color, sw)
+        _stroke(ax, (x, y), size, [(12, 10), (12, 6)], color, sw)
+        _stroke(ax, (x, y), size, [(7, 4), (17, 4)], color, sw)
+    elif name == "flame":
+        sw = max(2.4, size * 0.11)
+        _stroke(
+            ax,
+            (x, y),
+            size,
+            [(12, 21), (16, 15), (14, 13), (17, 8), (13, 4), (11, 4), (7, 8), (10, 13), (8, 15)],
+            color,
+            sw,
+            close=True,
+        )
 
 
 def _month_days(year: int, month: int) -> list[dt.date]:
@@ -468,31 +491,140 @@ def _legend(ax, x, y, w, h) -> None:
         cursor += widths[index] + gap
 
 
-def _totals_block(ax, x, y, w, h, stats: dict) -> None:
-    _card(ax, x, y, w, h)
-    icon = 26
-    _icon(ax, "analytics", x + INSET, y + h - INSET - icon, icon)
-    _text(ax, x + INSET + icon + 12, y + h - INSET - icon / 2, "Итоги месяца", 26, "semibold")
+def _font_px(size: float) -> float:
+    return size * 100 / 72
+
+
+def _totals_layout() -> dict[str, float]:
+    title, name, value, note, caption = 26, 22, 46, 20, 19
+    icon, note_icon, bar_h = 26, 34, 14
+    pad_top, pad_bottom = 16, 16
+    gap_head, gap_rule, gap_name, gap_value, gap_note, gap_bar = 12, 16, 8, 10, 14, 8
+    name_c = pad_bottom + _font_px(caption) + gap_bar + bar_h + gap_note + note_icon + gap_value + _font_px(value) + gap_name + _font_px(name) / 2
+    value_c = name_c - _font_px(name) / 2 - gap_name - _font_px(value) / 2
+    note_c = value_c - _font_px(value) / 2 - gap_value - note_icon / 2
+    bar_c = note_c - note_icon / 2 - gap_note - bar_h / 2
+    caption_c = bar_c - bar_h / 2 - gap_bar - _font_px(caption) / 2
+    rule = name_c + _font_px(name) / 2 + gap_rule
+    head_c = rule + gap_head + icon / 2
+    height = head_c + icon / 2 + pad_top
+    return {
+        "height": height,
+        "title": title,
+        "name": name,
+        "value": value,
+        "note": note,
+        "caption": caption,
+        "icon": icon,
+        "note_icon": note_icon,
+        "bar_h": bar_h,
+        "name_c": name_c,
+        "value_c": value_c,
+        "note_c": note_c,
+        "bar_c": bar_c,
+        "caption_c": caption_c,
+        "rule": rule,
+        "head_c": head_c,
+        "inset": 18,
+    }
+
+
+def _centered_icon_text(ax, cx: float, cy: float, icon: str, label: str, size: float, icon_color: str, icon_size: float) -> None:
+    gap = 10
+    text_w = _text_width(label, size, "medium")
+    left = cx - (icon_size + gap + text_w) / 2
+    _icon(ax, icon, left, cy - icon_size / 2, icon_size, icon_color)
+    _text(ax, left + icon_size + gap, cy, label, size, "medium", MUTED)
+
+
+def _meter(ax, x: float, y: float, w: float, h: float, percent: float, color: str) -> None:
+    _patch(ax, x, y, w, h, h / 2, GRID, z=5)
+    fraction = max(0.0, min(percent / 100, 1.0))
+    fill = w * fraction
+    if fill < 2:
+        return
+    _patch(ax, x, y, fill, h, min(h / 2, fill / 2), color, z=6)
+
+
+def _pct_one(value: float) -> str:
+    return f"{value:.1f}".replace(".", ",")
+
+
+def _pct_whole(value: float) -> str:
+    return str(int(round(value)))
+
+
+def _totals_block(ax, x, y, w, stats: dict) -> float:
+    layout = _totals_layout()
+    height = layout["height"]
+    _card(ax, x, y, w, height)
+    title = "Итоги месяца"
+    icon = layout["icon"]
+    title_w = _text_width(title, layout["title"], "semibold")
+    head_left = x + (w - (icon + 12 + title_w)) / 2
+    _icon(ax, "analytics", head_left, y + layout["head_c"] - icon / 2, icon)
+    _text(ax, head_left + icon + 12, y + layout["head_c"], title, layout["title"], "semibold")
+    rule = y + layout["rule"]
+    ax.plot([x + INSET, x + w - INSET], [rule, rule], color=EDGE, linewidth=1.5, zorder=4, solid_capstyle="butt")
+    inset = layout["inset"]
+    ax.plot(
+        [x + w / 3, x + w / 3],
+        [y + inset, rule - inset],
+        color="#40434A",
+        linewidth=1.6,
+        zorder=4,
+        solid_capstyle="round",
+    )
+    ax.plot(
+        [x + 2 * w / 3, x + 2 * w / 3],
+        [y + inset, rule - inset],
+        color="#40434A",
+        linewidth=1.6,
+        zorder=4,
+        solid_capstyle="round",
+    )
     columns = (
-        ("Всего часов", _fmt(stats["total"]) if stats["total"] else "0ч", _workdays(stats["equivalent"])),
+        (
+            "Всего часов",
+            _fmt(stats["total"]) if stats["total"] else "0ч",
+            "case",
+            INK,
+            _workdays(stats["equivalent"]),
+            stats["month_percent"],
+            GRAY,
+            f"{_pct_one(stats['month_percent'])}% месячной нормы",
+        ),
         (
             "Среднее в день",
             _fmt(stats["average"]) if stats["average"] else "0ч",
+            "trophy",
+            GOLD,
             f"Рекорд: {_fmt(stats['best']) if stats['best'] else '0ч'}",
+            stats["day_percent"],
+            _bar_color(stats["average"]) if stats["average"] else GRAY,
+            f"{_pct_whole(stats['day_percent'])}% дневной нормы",
         ),
         (
             "Дней с нормой 8ч",
             f"{stats['met']} / {stats['active']}",
+            "flame",
+            INK,
             f"Серия: {stats['streak']} {_days_word(stats['streak'])}",
+            stats["regularity"],
+            GREEN,
+            f"{_pct_whole(stats['regularity'])}% активных дней",
         ),
     )
-    col_w = (w - INSET * 2) / 3
-    value_y = y + h * 0.46
-    for index, (title, value, note) in enumerate(columns):
-        cx = x + INSET + index * col_w
-        _text(ax, cx, value_y + 52, title, 18, "medium", MUTED)
-        _text(ax, cx, value_y, value, 40, "bold")
-        _text(ax, cx, value_y - 48, note, 18, "medium", MUTED)
+    col_w = w / 3
+    bar_w = col_w * 0.92
+    for index, (name, value, icon_name, icon_color, note, percent, color, caption) in enumerate(columns):
+        cx = x + col_w * index + col_w / 2
+        _text(ax, cx, y + layout["name_c"], name, layout["name"], "medium", MUTED, ha="center")
+        _text(ax, cx, y + layout["value_c"], value, layout["value"], "bold", ha="center")
+        _centered_icon_text(ax, cx, y + layout["note_c"], icon_name, note, layout["note"], icon_color, layout["note_icon"])
+        _meter(ax, cx - bar_w / 2, y + layout["bar_c"] - layout["bar_h"] / 2, bar_w, layout["bar_h"], percent, color)
+        _text(ax, cx, y + layout["caption_c"], caption, layout["caption"], "regular", MUTED, ha="center")
+    return height
 
 
 def _workdays(value: float) -> str:
@@ -502,17 +634,30 @@ def _workdays(value: float) -> str:
     return f"{text} рабочих дня"
 
 
+def _ratio_percent(part: float, whole: float) -> float:
+    if whole <= 0:
+        return 0.0
+    return part / whole * 100
+
+
 def _stats(days, minutes, rest, today, year, month) -> dict:
     total = sum(minutes)
     active = [value for value in minutes if value > 0]
+    met = sum(1 for value in minutes if value >= NORM)
+    active_count = len(active)
+    average = _active_average(minutes)
+    month_norm = max(len(days) - sum(1 for flag in rest if flag), 0) * NORM
     return {
         "total": total,
         "best": max(minutes, default=0),
-        "average": _active_average(minutes),
-        "met": sum(1 for value in minutes if value >= NORM),
-        "active": len(active),
+        "average": average,
+        "met": met,
+        "active": active_count,
         "equivalent": total / NORM,
         "streak": _streak(list(zip(days, minutes, rest)), today, current=(year, month) == (today.year, today.month)),
+        "month_percent": _ratio_percent(total, month_norm),
+        "day_percent": _ratio_percent(average, NORM),
+        "regularity": _ratio_percent(met, active_count),
     }
 
 
@@ -540,28 +685,29 @@ def render_personal_dashboard(
         today_minutes = 0
     stats = _stats(days, minutes, rest, today, year, month)
 
-    fig = plt.figure(figsize=(W / 100, H / 100), dpi=100, facecolor=BG)
-    ax = fig.add_axes((0, 0, 1, 1))
-    ax.set_xlim(0, W)
-    ax.set_ylim(0, H)
-    ax.axis("off")
-    ax.autoscale(False)
-    ax.add_patch(plt.Rectangle((0, 0), W, H, facecolor=BG, edgecolor="none", zorder=0))
-
     inner_h = H - PAD * 2 - GAP * 2
     today_h = inner_h * 0.20
     chart_h = inner_h * 0.55
-    totals_h = inner_h - today_h - chart_h
+    totals_h = _totals_layout()["height"]
+    height = PAD + totals_h + GAP + chart_h + GAP + today_h + PAD
+    fig = plt.figure(figsize=(W / 100, height / 100), dpi=100, facecolor=BG)
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, height)
+    ax.axis("off")
+    ax.autoscale(False)
+    ax.add_patch(plt.Rectangle((0, 0), W, height, facecolor=BG, edgecolor="none", zorder=0))
+
     width = W - PAD * 2
-    today_y = H - PAD - today_h
+    today_y = height - PAD - today_h
     chart_y = today_y - GAP - chart_h
     totals_y = PAD
     _today_block(ax, PAD, today_y, width, today_h, today, today_minutes)
     _chart_block(ax, PAD, chart_y, width, chart_h, days, minutes, rest, breakthrough, today, year, month)
-    _totals_block(ax, PAD, totals_y, width, totals_h, stats)
+    _totals_block(ax, PAD, totals_y, width, stats)
 
     ax.set_xlim(0, W)
-    ax.set_ylim(0, H)
+    ax.set_ylim(0, height)
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=100, facecolor=fig.get_facecolor())
     plt.close(fig)
@@ -609,5 +755,9 @@ def verify_rules() -> None:
     worked[6] = (dt.date(2026, 12, 7), 500, False)
     assert _streak(worked, today, current=True) == 2
     assert _active_average([0, 0, 120]) == 120
+    assert round(_ratio_percent(2335, 31 * 480), 1) == 15.7
+    assert _ratio_percent(292, 480) == 292 / 480 * 100
+    assert _ratio_percent(0, 0) == 0
+    assert max(31 - 1, 0) * 480 == 30 * 480
     assert _scale_top(0) == 12
     assert _scale_top(13 * 60) >= 14

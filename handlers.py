@@ -221,8 +221,7 @@ async def send_full_statistics(message: Message, user_id: int) -> None:
     today = today_local()
     set_screen(user_id, "stats", chart_year=today.year, chart_month=today.month)
 
-    if user_id != PASHOK_ID:
-        await answer_tracked(message, await build_team_summary())
+    await answer_tracked(message, await build_team_summary())
     await send_team_chart(message, today.year, today.month, user_id)
 
 
