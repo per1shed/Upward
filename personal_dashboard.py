@@ -272,6 +272,9 @@ def _icon(ax, name: str, x: float, y: float, size: float, color=INK) -> None:
         _stroke(ax, (x, y), size, [(18, 18), (22, 18), (22, 14), (18, 14)], color, sw)
         _stroke(ax, (x, y), size, [(12, 10), (12, 6)], color, sw)
         _stroke(ax, (x, y), size, [(7, 4), (17, 4)], color, sw)
+    elif name == "check":
+        circle(12, 12, 8.2)
+        _stroke(ax, (x, y), size, [(7.5, 12.2), (10.6, 9.2), (16.6, 15.2)], color, sw)
     elif name == "flame":
         sw = max(2.4, size * 0.11)
         _stroke(
@@ -495,16 +498,26 @@ def _font_px(size: float) -> float:
     return size * 100 / 72
 
 
+def _active_phrase(count: int) -> str:
+    remainder = abs(count) % 100
+    if 11 <= remainder <= 14:
+        return f"{count} активных дней"
+    last = remainder % 10
+    if last == 1:
+        return f"{count} активный день"
+    if last in (2, 3, 4):
+        return f"{count} активных дня"
+    return f"{count} активных дней"
+
+
 def _totals_layout() -> dict[str, float]:
-    title, name, value, note, caption = 26, 22, 46, 20, 19
-    icon, note_icon, bar_h = 26, 34, 14
-    pad_top, pad_bottom = 16, 16
-    gap_head, gap_rule, gap_name, gap_value, gap_note, gap_bar = 12, 16, 8, 10, 14, 8
-    name_c = pad_bottom + _font_px(caption) + gap_bar + bar_h + gap_note + note_icon + gap_value + _font_px(value) + gap_name + _font_px(name) / 2
-    value_c = name_c - _font_px(name) / 2 - gap_name - _font_px(value) / 2
-    note_c = value_c - _font_px(value) / 2 - gap_value - note_icon / 2
-    bar_c = note_c - note_icon / 2 - gap_note - bar_h / 2
-    caption_c = bar_c - bar_h / 2 - gap_bar - _font_px(caption) / 2
+    title, name, value, note = 26, 20, 44, 18
+    icon, pill_h = 26, 48
+    pad_top, pad_bottom = 18, 18
+    gap_head, gap_rule, gap_name, gap_value, gap_pills = 12, 16, 10, 12, 20
+    note_c = pad_bottom + pill_h + gap_pills + _font_px(note) / 2
+    value_c = note_c + _font_px(note) / 2 + gap_value + _font_px(value) / 2
+    name_c = value_c + _font_px(value) / 2 + gap_name + _font_px(name) / 2
     rule = name_c + _font_px(name) / 2 + gap_rule
     head_c = rule + gap_head + icon / 2
     height = head_c + icon / 2 + pad_top
@@ -514,44 +527,27 @@ def _totals_layout() -> dict[str, float]:
         "name": name,
         "value": value,
         "note": note,
-        "caption": caption,
         "icon": icon,
-        "note_icon": note_icon,
-        "bar_h": bar_h,
+        "pill_h": pill_h,
         "name_c": name_c,
         "value_c": value_c,
         "note_c": note_c,
-        "bar_c": bar_c,
-        "caption_c": caption_c,
         "rule": rule,
         "head_c": head_c,
-        "inset": 18,
+        "pad_bottom": pad_bottom,
+        "gap_pills": gap_pills,
     }
 
 
-def _centered_icon_text(ax, cx: float, cy: float, icon: str, label: str, size: float, icon_color: str, icon_size: float) -> None:
-    gap = 10
-    text_w = _text_width(label, size, "medium")
-    left = cx - (icon_size + gap + text_w) / 2
-    _icon(ax, icon, left, cy - icon_size / 2, icon_size, icon_color)
-    _text(ax, left + icon_size + gap, cy, label, size, "medium", MUTED)
+def _pill_width(label: str) -> float:
+    return 16 + 22 + 8 + _text_width(label, 17, "medium") + 18
 
 
-def _meter(ax, x: float, y: float, w: float, h: float, percent: float, color: str) -> None:
-    _patch(ax, x, y, w, h, h / 2, GRID, z=5)
-    fraction = max(0.0, min(percent / 100, 1.0))
-    fill = w * fraction
-    if fill < 2:
-        return
-    _patch(ax, x, y, fill, h, min(h / 2, fill / 2), color, z=6)
-
-
-def _pct_one(value: float) -> str:
-    return f"{value:.1f}".replace(".", ",")
-
-
-def _pct_whole(value: float) -> str:
-    return str(int(round(value)))
+def _pill(ax, x: float, y: float, w: float, h: float, icon: str, label: str) -> None:
+    _patch(ax, x, y, w, h, h / 2, "#25282D", "#40434A", lw=1.6, z=5)
+    icon_size = 22
+    _icon(ax, icon, x + 16, y + (h - icon_size) / 2, icon_size, "#D1D5DB")
+    _text(ax, x + 16 + icon_size + 8, y + h / 2, label, 17, "medium", "#D1D5DB")
 
 
 def _totals_block(ax, x, y, w, stats: dict) -> float:
@@ -566,72 +562,49 @@ def _totals_block(ax, x, y, w, stats: dict) -> float:
     _text(ax, head_left + icon + 12, y + layout["head_c"], title, layout["title"], "semibold")
     rule = y + layout["rule"]
     ax.plot([x + INSET, x + w - INSET], [rule, rule], color=EDGE, linewidth=1.5, zorder=4, solid_capstyle="butt")
-    inset = layout["inset"]
-    ax.plot(
-        [x + w / 3, x + w / 3],
-        [y + inset, rule - inset],
-        color="#40434A",
-        linewidth=1.6,
-        zorder=4,
-        solid_capstyle="round",
-    )
-    ax.plot(
-        [x + 2 * w / 3, x + 2 * w / 3],
-        [y + inset, rule - inset],
-        color="#40434A",
-        linewidth=1.6,
-        zorder=4,
-        solid_capstyle="round",
-    )
+    pill_top = y + layout["pad_bottom"] + layout["pill_h"]
+    divider_bottom = pill_top + 16
+    divider_top = rule - 16
+    for shift in (w / 3, 2 * w / 3):
+        ax.plot(
+            [x + shift, x + shift],
+            [divider_bottom, divider_top],
+            color=EDGE,
+            linewidth=1.5,
+            zorder=4,
+            solid_capstyle="round",
+        )
+    best = _fmt(stats["best"]) if stats["best"] else "0ч"
     columns = (
-        (
-            "Всего часов",
-            _fmt(stats["total"]) if stats["total"] else "0ч",
-            "case",
-            INK,
-            _workdays(stats["equivalent"]),
-            stats["month_percent"],
-            GRAY,
-            f"{_pct_one(stats['month_percent'])}% месячной нормы",
-        ),
-        (
-            "Среднее в день",
-            _fmt(stats["average"]) if stats["average"] else "0ч",
-            "trophy",
-            GOLD,
-            f"Рекорд: {_fmt(stats['best']) if stats['best'] else '0ч'}",
-            stats["day_percent"],
-            _bar_color(stats["average"]) if stats["average"] else GRAY,
-            f"{_pct_whole(stats['day_percent'])}% дневной нормы",
-        ),
+        ("Всего за месяц", _fmt(stats["total"]) if stats["total"] else "0ч", _active_phrase(stats["active"])),
+        ("Среднее в день", _fmt(stats["average"]) if stats["average"] else "0ч", f"Рекорд: {best}"),
         (
             "Дней с нормой 8ч",
-            f"{stats['met']} / {stats['active']}",
-            "flame",
-            INK,
-            f"Серия: {stats['streak']} {_days_word(stats['streak'])}",
-            stats["regularity"],
-            GREEN,
-            f"{_pct_whole(stats['regularity'])}% активных дней",
+            f"{stats['met']} из {stats['active']}",
+            f"Серия нормы: {stats['streak']} {_days_word(stats['streak'])}",
         ),
     )
     col_w = w / 3
-    bar_w = col_w * 0.92
-    for index, (name, value, icon_name, icon_color, note, percent, color, caption) in enumerate(columns):
+    for index, (name, value, note) in enumerate(columns):
         cx = x + col_w * index + col_w / 2
         _text(ax, cx, y + layout["name_c"], name, layout["name"], "medium", MUTED, ha="center")
         _text(ax, cx, y + layout["value_c"], value, layout["value"], "bold", ha="center")
-        _centered_icon_text(ax, cx, y + layout["note_c"], icon_name, note, layout["note"], icon_color, layout["note_icon"])
-        _meter(ax, cx - bar_w / 2, y + layout["bar_c"] - layout["bar_h"] / 2, bar_w, layout["bar_h"], percent, color)
-        _text(ax, cx, y + layout["caption_c"], caption, layout["caption"], "regular", MUTED, ha="center")
+        _text(ax, cx, y + layout["note_c"], note, layout["note"], "medium", MUTED, ha="center")
+    pills = (
+        ("calendar", _active_phrase(stats["active"])),
+        ("trophy", f"Рекорд {best}"),
+        ("check", f"{stats['met']} {_days_word(stats['met'])} с нормой"),
+        ("flame", f"Серия {stats['streak']} {_days_word(stats['streak'])}"),
+    )
+    gap = 16
+    widths = [_pill_width(label) for _icon_name, label in pills]
+    total = sum(widths) + gap * (len(pills) - 1)
+    cursor = x + (w - total) / 2
+    pill_y = y + layout["pad_bottom"]
+    for (icon_name, label), pill_w in zip(pills, widths):
+        _pill(ax, cursor, pill_y, pill_w, layout["pill_h"], icon_name, label)
+        cursor += pill_w + gap
     return height
-
-
-def _workdays(value: float) -> str:
-    text = f"{value:.2f}".replace(".", ",")
-    if value == 0:
-        return "0 рабочих дней"
-    return f"{text} рабочих дня"
 
 
 def _ratio_percent(part: float, whole: float) -> float:
