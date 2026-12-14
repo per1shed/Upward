@@ -62,6 +62,7 @@ def main_menu_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
         _button(BTN_STATS_TEXT, "menu:stats", user_id=user_id, icon=CUSTOM_EMOJI_STATS),
     )
     if user_id == PASHOK_ID:
+        builder.row(_button("Общая статистика", "menu:team", user_id=user_id))
         builder.row(
             _button("Финансы", "p:fin", user_id=user_id),
             _button("Секундомер", "p:sw", user_id=user_id),
@@ -165,18 +166,23 @@ def goal_keyboard(has_goal: bool) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def chart_nav_keyboard(year: int, month: int, user_id: int | None = None) -> InlineKeyboardMarkup:
+def chart_nav_keyboard(
+    year: int, month: int, user_id: int | None = None, *, team: bool = False
+) -> InlineKeyboardMarkup:
     prev_month = month - 1 or 12
     prev_year = year - 1 if month == 1 else year
     next_month = month + 1 if month < 12 else 1
     next_year = year + 1 if month == 12 else year
+    prefix = "chart:team" if team else "chart:nav"
 
     builder = InlineKeyboardBuilder()
     builder.row(
-        _button("←", f"chart:nav:{prev_year}-{prev_month:02d}", user_id=user_id),
-        _button(MONTH_NAMES[month], f"chart:nav:{year}-{month:02d}", user_id=user_id),
-        _button("→", f"chart:nav:{next_year}-{next_month:02d}", user_id=user_id),
+        _button("←", f"{prefix}:{prev_year}-{prev_month:02d}", user_id=user_id),
+        _button(MONTH_NAMES[month], f"{prefix}:{year}-{month:02d}", user_id=user_id),
+        _button("→", f"{prefix}:{next_year}-{next_month:02d}", user_id=user_id),
     )
+    if user_id == PASHOK_ID and not team:
+        builder.row(_button("Общая статистика", f"chart:team:{year}-{month:02d}", user_id=user_id))
     builder.row(
         _button(f"{BTN_LOG_TEXT} снова", "menu:log", user_id=user_id, icon=CUSTOM_EMOJI_LOG)
     )
@@ -193,7 +199,7 @@ def chart_nav_keyboard(year: int, month: int, user_id: int | None = None) -> Inl
 
 
 def breakthrough_calendar_keyboard(
-    year: int, month: int, user_id: int | None = None
+    year: int, month: int, user_id: int | None = None, *, team: bool = False
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.row(
@@ -201,7 +207,8 @@ def breakthrough_calendar_keyboard(
         _button(str(year), f"chart:breakthroughs:{year}", user_id=user_id),
         _button("→", f"chart:breakthroughs:{year + 1}", user_id=user_id),
     )
-    builder.row(_button("« К графику", f"chart:nav:{year}-{month:02d}", user_id=user_id))
+    back = "chart:team" if team else "chart:nav"
+    builder.row(_button("« К графику", f"{back}:{year}-{month:02d}", user_id=user_id))
     builder.row(_button("« Меню", "menu:home", user_id=user_id))
     return builder.as_markup()
 

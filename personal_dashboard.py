@@ -1,4 +1,4 @@
-"""Личный дашборд Пашка: три полноширинные карточки Carbon."""
+"""Дашборд Carbon: личные карточки и общий график по дням."""
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +17,8 @@ from matplotlib.patches import Circle, PathPatch
 from matplotlib.path import Path as MplPath
 from PIL import ImageFont
 
-from database import DayEntry, get_entry, get_month_entries
+from access import color_for, display_name_for, sort_users
+from database import DayEntry, get_entry, get_month_entries, get_registered_users
 from keyboards import MONTH_NAMES
 from timezone_utils import today_local
 
@@ -36,6 +37,9 @@ WEEKEND = "#F87171"
 GOLD = "#FBBF24"
 FUTURE = "#6B7280"
 NORM = 480
+
+# Имя, цвет, минуты, отдых, прорыв — по каждому дню месяца.
+MemberSeries = tuple[str, str, list[int], list[bool], list[bool]]
 
 PAD = 32
 GAP = 24
@@ -351,6 +355,7 @@ def _chart_block(
     today: dt.date,
     year: int,
     month: int,
+    members: list[MemberSeries] | None = None,
 ) -> None:
     _card(ax, x, y, w, h)
     icon = 26
@@ -358,7 +363,10 @@ def _chart_block(
     _text(ax, x + INSET + icon + 12, y + h - INSET - icon / 2 + 2, "Прогресс по дням", 26, "semibold")
     _text(ax, x + w - INSET, y + h - INSET - icon / 2 + 2, f"{MONTH_NAMES[month]} {year}", 22, "medium", MUTED, ha="right")
 
-    peak = max(minutes, default=0)
+    if members:
+        peak = max((value for _name, _color, series, _rest, _mark in members for value in series), default=0)
+    else:
+        peak = max(minutes, default=0)
     top_hours = _scale_top(peak)
     legend_h = 52
     plot_left = x + 108
@@ -388,6 +396,25 @@ def _chart_block(
 
     count = len(days)
     slot = (plot_right - plot_left) / count
+    if members:
+        _draw_member_days(
+            ax,
+            days,
+            members,
+            breakthrough,
+            today,
+            y_of,
+            plot_left,
+            plot_bottom,
+            plot_top,
+            y,
+            legend_h,
+            slot,
+        )
+        line_y = y + legend_h + 8
+        ax.plot([x + INSET, x + w - INSET], [line_y, line_y], color=EDGE, linewidth=1.4, zorder=6)
+        _people_legend(ax, x, y, w, legend_h, members)
+        return
     bar_w = slot * 0.62
     radius = min(bar_w * 0.15, 8)
     time_size = 15 if slot >= 64 else 12
@@ -465,6 +492,121 @@ def _chart_block(
     line_y = y + legend_h + 8
     ax.plot([x + INSET, x + w - INSET], [line_y, line_y], color=EDGE, linewidth=1.4, zorder=6)
     _legend(ax, x, y, w, legend_h)
+
+
+def _draw_member_days(
+    ax,
+    days: list[dt.date],
+    members: list[MemberSeries],
+    breakthrough: list[bool],
+    today: dt.date,
+    y_of,
+    plot_left: float,
+    plot_bottom: float,
+    plot_top: float,
+    card_y: float,
+    legend_h: float,
+    slot: float,
+) -> None:
+    """Столбцы всех участников в одном дне. Цвет — человек, не длительность."""
+    count = max(len(members), 1)
+    gap = max(3.0, slot * 0.04)
+    bar_w = (slot * 0.78 - gap * (count - 1)) / count
+    bar_w = max(4.0, min(bar_w, 22.0))
+    radius = max(2.0, min(bar_w * 0.22, 6.0))
+    group = count * bar_w + (count - 1) * gap
+    date_size = 15
+    badge_w = _text_width("31", date_size, "semibold") + 16
+    badge_h = 24
+    for index, day in enumerate(days):
+        center = plot_left + slot * index + slot / 2
+        future = day > today
+        weekend = day.weekday() >= 5
+        if day == today:
+            wash_bottom = card_y + legend_h + 16
+            _patch(
+                ax,
+                center - slot * 0.4,
+                wash_bottom,
+                slot * 0.8,
+                plot_top - wash_bottom,
+                14,
+                (1, 1, 1, 0.045),
+                z=3,
+            )
+        start = center - group / 2
+        if not future:
+            for offset, (_name, color, series, rest, marks) in enumerate(members):
+                value = series[index]
+                left = start + offset * (bar_w + gap)
+                marked = bool(marks[index])
+                if rest[index]:
+                    _patch(
+                        ax,
+                        left,
+                        plot_bottom,
+                        bar_w,
+                        y_of(NORM) - plot_bottom,
+                        radius,
+                        (0, 0, 0, 0),
+                        GOLD if marked else color,
+                        lw=2.2,
+                        z=6,
+                    )
+                if value > 0:
+                    _patch(
+                        ax,
+                        left,
+                        plot_bottom,
+                        bar_w,
+                        y_of(value) - plot_bottom,
+                        radius,
+                        color,
+                        GOLD if marked else "none",
+                        lw=2.2 if marked else 0,
+                        z=7,
+                    )
+                elif marked and not rest[index]:
+                    _patch(
+                        ax,
+                        left,
+                        plot_bottom,
+                        bar_w,
+                        16,
+                        radius,
+                        (0, 0, 0, 0),
+                        GOLD,
+                        lw=2.2,
+                        z=7,
+                    )
+        number_y = plot_bottom - 24
+        if breakthrough[index]:
+            _patch(ax, center - badge_w / 2, number_y - badge_h / 2, badge_w, badge_h, 8, GOLD, z=8)
+            _text(ax, center, number_y, str(day.day), date_size, "semibold", BG, ha="center")
+            _text(ax, center, plot_bottom - 46, WEEK_SHORT[day.weekday()], 13, "regular", GOLD, ha="center")
+        else:
+            number_color = WEEKEND if weekend else (FUTURE if future else INK)
+            week_color = WEEKEND if weekend else (FUTURE if future else MUTED)
+            _text(ax, center, number_y, str(day.day), date_size, "semibold", number_color, ha="center")
+            _text(ax, center, plot_bottom - 46, WEEK_SHORT[day.weekday()], 13, "regular", week_color, ha="center")
+
+
+def _people_legend(ax, x, y, w, h, members: list[MemberSeries]) -> None:
+    size = 18
+    names = [name for name, _color, _series, _rest, _marks in members]
+    widths = [14 + 12 + _text_width(name, size, "medium") for name in names]
+    gap = 40
+    total = sum(widths) + gap * (len(widths) - 1 if widths else 0)
+    limit = w - INSET * 2
+    if len(widths) > 1 and total > limit:
+        gap = max(12, (limit - sum(widths)) / (len(widths) - 1))
+        total = sum(widths) + gap * (len(widths) - 1)
+    cursor = x + (w - total) / 2
+    cy = y + h / 2 + 2
+    for (name, color, _series, _rest, _marks), width in zip(members, widths):
+        ax.add_patch(Circle((cursor + 7, cy), 7, facecolor=color, edgecolor="none", zorder=7))
+        _text(ax, cursor + 26, cy, name, size, "medium", INK)
+        cursor += width + gap
 
 
 def _legend(ax, x, y, w, h) -> None:
@@ -640,6 +782,7 @@ def render_personal_dashboard(
     month: int,
     today: dt.date,
     today_entry: DayEntry | None,
+    members: list[MemberSeries] | None = None,
 ) -> bytes:
     days = _month_days(year, month)
     minutes: list[int] = []
@@ -676,7 +819,21 @@ def render_personal_dashboard(
     chart_y = today_y - GAP - chart_h
     totals_y = PAD
     _today_block(ax, PAD, today_y, width, today_h, today, today_minutes)
-    _chart_block(ax, PAD, chart_y, width, chart_h, days, minutes, rest, breakthrough, today, year, month)
+    _chart_block(
+        ax,
+        PAD,
+        chart_y,
+        width,
+        chart_h,
+        days,
+        minutes,
+        rest,
+        breakthrough,
+        today,
+        year,
+        month,
+        members,
+    )
     _totals_block(ax, PAD, totals_y, width, stats)
 
     ax.set_xlim(0, W)
@@ -695,6 +852,49 @@ async def build_personal_dashboard(user_id: int, year: int, month: int) -> tuple
     if (today.year, today.month) != (year, month):
         today_entry = await get_entry(user_id, today)
     png = await asyncio.to_thread(render_personal_dashboard, entries, year, month, today, today_entry)
+    caption = f"📊 <b>{MONTH_NAMES[month]} {year}</b>"
+    return png, caption
+
+
+def _series(days: list[dt.date], entries: dict[dt.date, DayEntry]) -> tuple[list[int], list[bool], list[bool]]:
+    minutes: list[int] = []
+    rest: list[bool] = []
+    breakthrough: list[bool] = []
+    for day in days:
+        entry = entries.get(day)
+        minutes.append(_minutes(entry.hours) if entry else 0)
+        rest.append(bool(entry.is_rest) if entry else False)
+        breakthrough.append(bool(entry.is_breakthrough) if entry else False)
+    return minutes, rest, breakthrough
+
+
+async def build_shared_dashboard(user_id: int, year: int, month: int) -> tuple[bytes, str]:
+    """Сегодня и итоги — свои, столбцы по дням — все участники."""
+    today = today_local()
+    users = await get_registered_users()
+    if not any(uid == user_id for uid, _name in users):
+        users = sort_users([*users, (user_id, display_name_for(user_id, "Я"))])
+    days = _month_days(year, month)
+    members: list[MemberSeries] = []
+    viewer_entries: dict[dt.date, DayEntry] = {}
+    for index, (uid, stored_name) in enumerate(users):
+        entries = await get_month_entries(uid, year, month)
+        if uid == user_id:
+            viewer_entries = entries
+        minutes, rest, breakthrough = _series(days, entries)
+        members.append((display_name_for(uid, stored_name), color_for(uid, index), minutes, rest, breakthrough))
+    today_entry = None
+    if (today.year, today.month) != (year, month):
+        today_entry = await get_entry(user_id, today)
+    png = await asyncio.to_thread(
+        render_personal_dashboard,
+        viewer_entries,
+        year,
+        month,
+        today,
+        today_entry,
+        members,
+    )
     caption = f"📊 <b>{MONTH_NAMES[month]} {year}</b>"
     return png, caption
 

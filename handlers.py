@@ -10,8 +10,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.enums import ChatAction
 from aiogram.types import CallbackQuery, FSInputFile, Message, User
 
-from charts import build_team_progress_chart, chart_photo
-from personal_dashboard import build_personal_dashboard
+from charts import chart_photo
+from personal_dashboard import build_personal_dashboard, build_shared_dashboard
 from context import get_screen, set_screen
 from access import PASHOK_ID, display_name_for
 from database import (
@@ -175,18 +175,34 @@ def _days_word(count: int) -> str:
     return "дней"
 
 
-async def send_team_chart(message: Message, year: int, month: int, user_id: int | None = None) -> None:
+async def send_team_chart(
+    message: Message,
+    year: int,
+    month: int,
+    user_id: int | None = None,
+    *,
+    shared: bool = False,
+) -> None:
     loading = await answer_tracked(message, CHART_LOADING_TEXT)
     try:
         await message.bot.send_chat_action(message.chat.id, ChatAction.UPLOAD_PHOTO)
-        if user_id == PASHOK_ID:
+        personal = user_id == PASHOK_ID and not shared
+        if personal:
             png, caption = await build_personal_dashboard(user_id, year, month)
             days = _days_until_new_year()
             caption = f"{caption}\n\nДо НГ: <b>{days}</b> {_days_word(days)}"
         else:
-            png, caption = await build_team_progress_chart(year, month)
+            png, caption = await build_shared_dashboard(user_id, year, month)
+        if user_id is not None:
+            set_screen(
+                user_id,
+                "stats",
+                chart_year=year,
+                chart_month=month,
+                chart_mode="personal" if personal else "team",
+            )
         photo = chart_photo(png)
-        markup = chart_nav_keyboard(year, month, user_id)
+        markup = chart_nav_keyboard(year, month, user_id, team=bool(shared and user_id == PASHOK_ID))
         for attempt in range(2):
             try:
                 await answer_photo_tracked(
@@ -210,10 +226,15 @@ async def send_breakthrough_list(
     message: Message, year: int, month: int, user_id: int | None = None
 ) -> None:
     text = await format_breakthroughs_list(year)
+    team = (
+        user_id == PASHOK_ID
+        and user_id is not None
+        and get_screen(user_id).get("chart_mode") == "team"
+    )
     await answer_tracked(
         message,
         text,
-        reply_markup=breakthrough_calendar_keyboard(year, month, user_id),
+        reply_markup=breakthrough_calendar_keyboard(year, month, user_id, team=team),
     )
 
 
@@ -640,8 +661,11 @@ async def chart_breakthroughs(callback: CallbackQuery) -> None:
     year = int(callback.data.split(":")[-1])
     ctx = get_screen(viewer_id)
     month = ctx.get("chart_month", today_local().month)
+    mode = ctx.get("chart_mode")
+    if mode not in ("personal", "team"):
+        mode = "personal" if viewer_id == PASHOK_ID else "team"
 
-    set_screen(viewer_id, "stats", chart_year=year, chart_month=month)
+    set_screen(viewer_id, "stats", chart_year=year, chart_month=month, chart_mode=mode)
 
     if callback.message:
         await send_breakthrough_list(callback.message, year, month, viewer_id)
@@ -657,10 +681,30 @@ async def chart_nav(callback: CallbackQuery) -> None:
     ym = callback.data.split(":")[-1]
     year, month = map(int, ym.split("-"))
 
-    set_screen(viewer_id, "stats", chart_year=year, chart_month=month)
-
     if callback.message:
         await send_team_chart(callback.message, year, month, viewer_id)
+
+
+@router.callback_query(F.data == "menu:team")
+async def menu_team(callback: CallbackQuery) -> None:
+    await safe_callback_answer(callback, "📊 Строим график…")
+    user_id = await ensure_user_callback(callback)
+    if user_id is None or callback.message is None:
+        return
+    today = today_local()
+    await send_team_chart(callback.message, today.year, today.month, user_id, shared=True)
+
+
+@router.callback_query(F.data.startswith("chart:team:"))
+async def chart_team(callback: CallbackQuery) -> None:
+    await safe_callback_answer(callback, "📊 Строим график…")
+    viewer_id = await ensure_user_callback(callback)
+    if viewer_id is None or callback.message is None:
+        return
+
+    ym = callback.data.split(":")[-1]
+    year, month = map(int, ym.split("-"))
+    await send_team_chart(callback.message, year, month, viewer_id, shared=True)
 
 
 @router.message(F.text, StateFilter(None))
