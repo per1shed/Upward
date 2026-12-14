@@ -180,8 +180,6 @@ def chart_nav_keyboard(
         _button(MONTH_NAMES[month], f"{prefix}:{year}-{month:02d}", user_id=user_id),
         _button("→", f"{prefix}:{next_year}-{next_month:02d}", user_id=user_id),
     )
-    if user_id == PASHOK_ID and not team:
-        builder.row(_button("Общая статистика", f"chart:team:{year}-{month:02d}", user_id=user_id))
     if team:
         builder.row(_button("« Назад", f"chart:nav:{year}-{month:02d}", user_id=user_id))
     else:
@@ -197,6 +195,8 @@ def chart_nav_keyboard(
                 icon=CUSTOM_EMOJI_BREAKTHROUGH,
             ),
         )
+        if user_id == PASHOK_ID:
+            builder.row(_button("Общая статистика", f"chart:team:{year}-{month:02d}", user_id=user_id))
     return builder.as_markup()
 
 
