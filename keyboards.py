@@ -182,18 +182,21 @@ def chart_nav_keyboard(
     )
     if user_id == PASHOK_ID and not team:
         builder.row(_button("Общая статистика", f"chart:team:{year}-{month:02d}", user_id=user_id))
-    builder.row(
-        _button(f"{BTN_LOG_TEXT} снова", "menu:log", user_id=user_id, icon=CUSTOM_EMOJI_LOG)
-    )
-    builder.row(
-        _button("« Меню", "menu:home", user_id=user_id),
-        _button(
-            BTN_BREAKTHROUGHS_TEXT,
-            f"chart:breakthroughs:{year}",
-            user_id=user_id,
-            icon=CUSTOM_EMOJI_BREAKTHROUGH,
-        ),
-    )
+    if team:
+        builder.row(_button("« Назад", f"chart:nav:{year}-{month:02d}", user_id=user_id))
+    else:
+        builder.row(
+            _button(f"{BTN_LOG_TEXT} снова", "menu:log", user_id=user_id, icon=CUSTOM_EMOJI_LOG)
+        )
+        builder.row(
+            _button("« Меню", "menu:home", user_id=user_id),
+            _button(
+                BTN_BREAKTHROUGHS_TEXT,
+                f"chart:breakthroughs:{year}",
+                user_id=user_id,
+                icon=CUSTOM_EMOJI_BREAKTHROUGH,
+            ),
+        )
     return builder.as_markup()
 
 
