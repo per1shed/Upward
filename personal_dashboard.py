@@ -494,6 +494,28 @@ def _chart_block(
     _legend(ax, x, y, w, legend_h)
 
 
+def _member_time(ax, cx, tip, value, time_size, y_of, placed: list[tuple[float, float, float, float]]) -> None:
+    label = _fmt_compact(value)
+    text_w = _text_width(label, time_size, "semibold")
+    time_px = time_size * 100 / 72
+    bottom = tip + 8
+    line = y_of(NORM)
+    if value <= NORM and bottom < line + 6 and bottom + time_px > line - 4:
+        bottom = line + 8
+    for _ in range(8):
+        hit = False
+        for other_x, other_y, other_w, other_h in placed:
+            if abs(cx - other_x) >= (text_w + other_w) / 2 + 4:
+                continue
+            if bottom < other_y + other_h + 3 and bottom + time_px > other_y - 3:
+                bottom = other_y + other_h + 4
+                hit = True
+        if not hit:
+            break
+    placed.append((cx, bottom, text_w, time_px))
+    _text(ax, cx, bottom, label, time_size, "semibold", ha="center", va="bottom")
+
+
 def _draw_member_days(
     ax,
     days: list[dt.date],
@@ -508,16 +530,11 @@ def _draw_member_days(
     legend_h: float,
     slot: float,
 ) -> None:
-    """Столбцы всех участников в одном дне. Цвет — человек, не длительность."""
-    count = max(len(members), 1)
-    gap = max(3.0, slot * 0.04)
-    bar_w = (slot * 0.78 - gap * (count - 1)) / count
-    bar_w = max(4.0, min(bar_w, 22.0))
-    radius = max(2.0, min(bar_w * 0.22, 6.0))
-    group = count * bar_w + (count - 1) * gap
+    """Столбцы только тех, кто отметил день. Один человек занимает всю ширину дня."""
     date_size = 15
     badge_w = _text_width("31", date_size, "semibold") + 16
     badge_h = 24
+    placed: list[tuple[float, float, float, float]] = []
     for index, day in enumerate(days):
         center = plot_left + slot * index + slot / 2
         future = day > today
@@ -534,51 +551,65 @@ def _draw_member_days(
                 (1, 1, 1, 0.045),
                 z=3,
             )
-        start = center - group / 2
         if not future:
-            for offset, (_name, color, series, rest, marks) in enumerate(members):
+            present: list[tuple[str, int, bool, bool]] = []
+            for _name, color, series, rest, marks in members:
                 value = series[index]
-                left = start + offset * (bar_w + gap)
+                is_rest = bool(rest[index])
                 marked = bool(marks[index])
-                if rest[index]:
-                    _patch(
-                        ax,
-                        left,
-                        plot_bottom,
-                        bar_w,
-                        y_of(NORM) - plot_bottom,
-                        radius,
-                        (0, 0, 0, 0),
-                        GOLD if marked else color,
-                        lw=2.2,
-                        z=6,
-                    )
-                if value > 0:
-                    _patch(
-                        ax,
-                        left,
-                        plot_bottom,
-                        bar_w,
-                        y_of(value) - plot_bottom,
-                        radius,
-                        color,
-                        GOLD if marked else "none",
-                        lw=2.2 if marked else 0,
-                        z=7,
-                    )
-                elif marked and not rest[index]:
-                    _patch(
-                        ax,
-                        left,
-                        plot_bottom,
-                        bar_w,
-                        16,
-                        radius,
-                        (0, 0, 0, 0),
-                        GOLD,
-                        lw=2.2,
-                        z=7,
-                    )
+                if value > 0 or is_rest or marked:
+                    present.append((color, value, is_rest, marked))
+            count = len(present)
+            if count:
+                span = slot * 0.86
+                gap = 6.0 if count > 1 else 0.0
+                bar_w = (span - gap * (count - 1)) / count
+                radius = min(max(bar_w * 0.15, 2.0), 8.0)
+                start = center - span / 2
+                time_size = 15 if count == 1 else (12 if count == 2 else 11)
+                for offset, (color, value, is_rest, marked) in enumerate(present):
+                    left = start + offset * (bar_w + gap)
+                    if is_rest:
+                        _patch(
+                            ax,
+                            left,
+                            plot_bottom,
+                            bar_w,
+                            y_of(NORM) - plot_bottom,
+                            radius,
+                            (0, 0, 0, 0),
+                            GOLD if marked else color,
+                            lw=2.2,
+                            z=6,
+                        )
+                    if value > 0:
+                        tip = y_of(value)
+                        _patch(
+                            ax,
+                            left,
+                            plot_bottom,
+                            bar_w,
+                            tip - plot_bottom,
+                            radius,
+                            color,
+                            GOLD if marked else "none",
+                            lw=2.2 if marked else 0,
+                            z=7,
+                        )
+                        _member_time(ax, left + bar_w / 2, tip, value, time_size, y_of, placed)
+                    elif marked and not is_rest:
+                        _patch(
+                            ax,
+                            left,
+                            plot_bottom,
+                            bar_w,
+                            16,
+                            radius,
+                            (0, 0, 0, 0),
+                            GOLD,
+                            lw=2.2,
+                            z=7,
+                        )
         number_y = plot_bottom - 24
         if breakthrough[index]:
             _patch(ax, center - badge_w / 2, number_y - badge_h / 2, badge_w, badge_h, 8, GOLD, z=8)
