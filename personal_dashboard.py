@@ -368,7 +368,7 @@ def _chart_block(
     else:
         peak = max(minutes, default=0)
     top_hours = _scale_top(peak)
-    legend_h = 52
+    legend_h = 96 if members else 52
     plot_left = x + 108
     plot_right = x + w - INSET
     plot_bottom = y + legend_h + 78
@@ -413,7 +413,8 @@ def _chart_block(
         )
         line_y = y + legend_h + 8
         ax.plot([x + INSET, x + w - INSET], [line_y, line_y], color=EDGE, linewidth=1.4, zorder=6)
-        _people_legend(ax, x, y, w, legend_h, members)
+        _names_line(ax, x, y + 50, w, members)
+        _legend(ax, x, y, w, 46)
         return
     bar_w = slot * 0.62
     radius = min(bar_w * 0.15, 8)
@@ -567,7 +568,7 @@ def _draw_member_days(
                 radius = min(max(bar_w * 0.15, 2.0), 8.0)
                 start = center - span / 2
                 time_size = 15 if count == 1 else (12 if count == 2 else 11)
-                for offset, (color, value, is_rest, marked) in enumerate(present):
+                for offset, (_color, value, is_rest, marked) in enumerate(present):
                     left = start + offset * (bar_w + gap)
                     if is_rest:
                         _patch(
@@ -578,24 +579,30 @@ def _draw_member_days(
                             y_of(NORM) - plot_bottom,
                             radius,
                             (0, 0, 0, 0),
-                            GOLD if marked else color,
+                            GOLD if marked else GRAY,
                             lw=2.2,
                             z=6,
                         )
                     if value > 0:
                         tip = y_of(value)
-                        _patch(
-                            ax,
-                            left,
-                            plot_bottom,
-                            bar_w,
-                            tip - plot_bottom,
-                            radius,
-                            color,
-                            GOLD if marked else "none",
-                            lw=2.2 if marked else 0,
-                            z=7,
-                        )
+                        edge = GOLD if marked else "none"
+                        width = 2.2 if marked else 0
+                        if value > NORM:
+                            extra = max(tip - y_of(NORM), 8)
+                            tip = y_of(NORM) + extra
+                            _patch(
+                                ax, left, plot_bottom, bar_w, y_of(NORM) - plot_bottom,
+                                radius, GREEN, edge, lw=width, z=7, top=False, bottom=True,
+                            )
+                            _patch(
+                                ax, left, y_of(NORM), bar_w, extra,
+                                radius, PURPLE, edge, lw=width, z=7, top=True, bottom=False,
+                            )
+                        else:
+                            _patch(
+                                ax, left, plot_bottom, bar_w, tip - plot_bottom,
+                                radius, _bar_color(value), edge, lw=width, z=7,
+                            )
                         _member_time(ax, left + bar_w / 2, tip, value, time_size, y_of, placed)
                     elif marked and not is_rest:
                         _patch(
@@ -620,6 +627,12 @@ def _draw_member_days(
             week_color = WEEKEND if weekend else (FUTURE if future else MUTED)
             _text(ax, center, number_y, str(day.day), date_size, "semibold", number_color, ha="center")
             _text(ax, center, plot_bottom - 46, WEEK_SHORT[day.weekday()], 13, "regular", week_color, ha="center")
+
+
+def _names_line(ax, x, y, w, members: list[MemberSeries]) -> None:
+    size = 16
+    label = "  ·  ".join(name for name, _color, _series, _rest, _marks in members)
+    _text(ax, x + w / 2, y, label, size, "medium", MUTED, ha="center")
 
 
 def _people_legend(ax, x, y, w, h, members: list[MemberSeries]) -> None:
