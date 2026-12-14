@@ -186,17 +186,20 @@ def chart_nav_keyboard(
         builder.row(
             _button(f"{BTN_LOG_TEXT} снова", "menu:log", user_id=user_id, icon=CUSTOM_EMOJI_LOG)
         )
-        builder.row(
+        bottom = [
             _button("« Меню", "menu:home", user_id=user_id),
+        ]
+        if user_id == PASHOK_ID:
+            bottom.append(_button("ОС", f"chart:team:{year}-{month:02d}", user_id=user_id))
+        bottom.append(
             _button(
                 BTN_BREAKTHROUGHS_TEXT,
                 f"chart:breakthroughs:{year}",
                 user_id=user_id,
                 icon=CUSTOM_EMOJI_BREAKTHROUGH,
-            ),
+            )
         )
-        if user_id == PASHOK_ID:
-            builder.row(_button("Общая статистика", f"chart:team:{year}-{month:02d}", user_id=user_id))
+        builder.row(*bottom)
     return builder.as_markup()
 
 
