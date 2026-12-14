@@ -495,7 +495,9 @@ def _chart_block(
     _legend(ax, x, y, w, legend_h)
 
 
-def _member_time(ax, cx, tip, value, time_size, y_of, placed: list[tuple[float, float, float, float]]) -> None:
+def _member_time(
+    ax, cx, tip, value, time_size, y_of, placed: list[tuple[float, float, float, float]], color: str
+) -> None:
     label = _fmt_compact(value)
     text_w = _text_width(label, time_size, "semibold")
     time_px = time_size * 100 / 72
@@ -514,7 +516,7 @@ def _member_time(ax, cx, tip, value, time_size, y_of, placed: list[tuple[float, 
         if not hit:
             break
     placed.append((cx, bottom, text_w, time_px))
-    _text(ax, cx, bottom, label, time_size, "semibold", ha="center", va="bottom")
+    _text(ax, cx, bottom, label, time_size, "semibold", color, ha="center", va="bottom")
 
 
 def _draw_member_days(
@@ -568,7 +570,7 @@ def _draw_member_days(
                 radius = min(max(bar_w * 0.15, 2.0), 8.0)
                 start = center - span / 2
                 time_size = 15 if count == 1 else (12 if count == 2 else 11)
-                for offset, (_color, value, is_rest, marked) in enumerate(present):
+                for offset, (person, value, is_rest, marked) in enumerate(present):
                     left = start + offset * (bar_w + gap)
                     if is_rest:
                         _patch(
@@ -579,8 +581,8 @@ def _draw_member_days(
                             y_of(NORM) - plot_bottom,
                             radius,
                             (0, 0, 0, 0),
-                            GOLD if marked else GRAY,
-                            lw=2.2,
+                            GOLD if marked else person,
+                            lw=2.4,
                             z=6,
                         )
                     if value > 0:
@@ -603,7 +605,7 @@ def _draw_member_days(
                                 ax, left, plot_bottom, bar_w, tip - plot_bottom,
                                 radius, _bar_color(value), edge, lw=width, z=7,
                             )
-                        _member_time(ax, left + bar_w / 2, tip, value, time_size, y_of, placed)
+                        _member_time(ax, left + bar_w / 2, tip, value, time_size, y_of, placed, person)
                     elif marked and not is_rest:
                         _patch(
                             ax,
@@ -631,8 +633,15 @@ def _draw_member_days(
 
 def _names_line(ax, x, y, w, members: list[MemberSeries]) -> None:
     size = 16
-    label = "  ·  ".join(name for name, _color, _series, _rest, _marks in members)
-    _text(ax, x + w / 2, y, label, size, "medium", MUTED, ha="center")
+    items = [(name, color) for name, color, _series, _rest, _marks in members]
+    widths = [16 + 10 + _text_width(name, size, "medium") for name, _color in items]
+    gap = 36
+    total = sum(widths) + gap * (len(widths) - 1 if len(widths) > 1 else 0)
+    cursor = x + (w - total) / 2
+    for (name, color), width in zip(items, widths):
+        ax.add_patch(Circle((cursor + 7, y), 7, facecolor=color, edgecolor="none", zorder=7))
+        _text(ax, cursor + 20, y, name, size, "medium", INK)
+        cursor += width + gap
 
 
 def _people_legend(ax, x, y, w, h, members: list[MemberSeries]) -> None:
