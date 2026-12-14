@@ -62,7 +62,6 @@ def main_menu_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
         _button(BTN_STATS_TEXT, "menu:stats", user_id=user_id, icon=CUSTOM_EMOJI_STATS),
     )
     if user_id == PASHOK_ID:
-        builder.row(_button("Общая статистика", "menu:team", user_id=user_id))
         builder.row(
             _button("Финансы", "p:fin", user_id=user_id),
             _button("Секундомер", "p:sw", user_id=user_id),
