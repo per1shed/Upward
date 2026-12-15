@@ -808,6 +808,23 @@ def _ratio_percent(part: float, whole: float) -> float:
     return part / whole * 100
 
 
+def _combined_stats(members: list[MemberSeries], days: list[dt.date], today: dt.date, year: int, month: int) -> dict:
+    """Итоги общего графика: сумма дней всех участников."""
+    pooled_days: list[dt.date] = []
+    pooled_minutes: list[int] = []
+    pooled_rest: list[bool] = []
+    streaks: list[int] = []
+    current = (year, month) == (today.year, today.month)
+    for _name, _color, minutes, rest, _marks in members:
+        pooled_days.extend(days)
+        pooled_minutes.extend(minutes)
+        pooled_rest.extend(rest)
+        streaks.append(_streak(list(zip(days, minutes, rest)), today, current=current))
+    stats = _stats(pooled_days, pooled_minutes, pooled_rest, today, year, month)
+    stats["streak"] = max(streaks, default=0)
+    return stats
+
+
 def _stats(days, minutes, rest, today, year, month) -> dict:
     total = sum(minutes)
     active = [value for value in minutes if value > 0]
@@ -836,6 +853,7 @@ def render_personal_dashboard(
     today: dt.date,
     today_entry: DayEntry | None,
     members: list[MemberSeries] | None = None,
+    team_totals: bool = False,
 ) -> bytes:
     days = _month_days(year, month)
     minutes: list[int] = []
@@ -852,7 +870,10 @@ def render_personal_dashboard(
         today_minutes = _minutes(today_entry.hours)
     else:
         today_minutes = 0
-    stats = _stats(days, minutes, rest, today, year, month)
+    if team_totals and members:
+        stats = _combined_stats(members, days, today, year, month)
+    else:
+        stats = _stats(days, minutes, rest, today, year, month)
 
     inner_h = H - PAD * 2 - GAP * 2
     today_h = inner_h * 0.20
@@ -922,7 +943,7 @@ def _series(days: list[dt.date], entries: dict[dt.date, DayEntry]) -> tuple[list
 
 
 async def build_shared_dashboard(user_id: int, year: int, month: int) -> tuple[bytes, str]:
-    """Сегодня и итоги — свои, столбцы по дням — все участники."""
+    """Сегодня — свои, столбцы и итоги месяца — все участники."""
     today = today_local()
     users = await get_registered_users()
     if not any(uid == user_id for uid, _name in users):
@@ -947,6 +968,7 @@ async def build_shared_dashboard(user_id: int, year: int, month: int) -> tuple[b
         today,
         today_entry,
         members,
+        True,
     )
     caption = f"📊 <b>{MONTH_NAMES[month]} {year}</b>"
     return png, caption
